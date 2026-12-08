@@ -4,7 +4,7 @@ Use your desktop mouse and keyboard to control an LG webOS TV running [Glasshous
 
 It forwards pointer movement, clicks, scrolling, navigation keys, and text where the TV app accepts it. The TV screen drops out of Deskflow when the TV goes into standby or becomes unreachable, and returns automatically when the TV is ready.
 
-**Status:** Experimental, but stable in local use with Deskflow 1.26 on Linux and Glasshouse on an LG OLED48B4PUA. Glasshouse doesn’t report the visible pointer’s position, so the return edge can feel slightly offset.
+**Status:** Experimental, but stable in local use with Deskflow 1.26 on Linux and Glasshouse on an LG OLED48B4PUA. Glasshouse doesn’t report the visible pointer’s position, so the return edge can feel slightly offset depending on TV model / resolution - feel free to fork and customize for your needs.
 
 ## Setup
 
