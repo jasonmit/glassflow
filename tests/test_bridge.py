@@ -1,0 +1,116 @@
+import asyncio
+import struct
+import unittest
+from unittest.mock import AsyncMock
+
+from bridge.__main__ import relay
+from bridge.availability import supervise
+from bridge.deskflow import exchange, read_frame
+from bridge.input import InputRouter
+
+
+def frame(payload):
+    return struct.pack("!I", len(payload)) + payload
+
+
+class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pointer_loss_closes_idle_deskflow_session(self):
+        registered = asyncio.Event()
+        closed = asyncio.Event()
+        client = AsyncMock()
+        router = AsyncMock()
+        remote = AsyncMock()
+
+        async def run(on_input):
+            registered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                closed.set()
+
+        async def pointer_loss():
+            await registered.wait()
+            raise ConnectionError("pointer closed")
+
+        client.run = run
+        remote.wait_for_pointer_loss = pointer_loss
+        with self.assertRaises(ConnectionError):
+            await asyncio.wait_for(relay(client, router, remote), 1)
+        self.assertTrue(closed.is_set())
+        router.handle.assert_awaited_once_with(b"COUT", b"")
+
+    async def test_entry_aligns_both_axes_before_forwarding_motion(self):
+        for x, y, sweep, offset in (
+            (3839, 700, (10000, -10000), (0, 700)),
+            (0, 1800, (-10000, 10000), (0, -359)),
+            (500, 0, (-10000, -10000), (500, 0)),
+            (3000, 2159, (10000, 10000), (-839, 0)),
+        ):
+            with self.subTest(x=x, y=y):
+                remote = AsyncMock()
+                router = InputRouter(remote, entry_geometry=(3840, 2160))
+                await router.handle(b"CINN", struct.pack("!hhIH", x, y, 0, 0))
+                await router.handle(b"DMMV", struct.pack("!hh", x + 1, y - 1))
+                self.assertEqual([call.args for call in remote.move.await_args_list],
+                                 [sweep, offset, (1, -1)])
+
+    async def test_registration_and_keepalive(self):
+        reader = asyncio.StreamReader()
+        hello = frame(b"Synergy" + struct.pack("!HH", 1, 8))
+        reader.feed_data(hello[:3])
+        asyncio.get_running_loop().call_soon(
+            reader.feed_data, hello[3:] + frame(b"QINF") + frame(b"CALV") + frame(b"CBYE")
+        )
+        writer = AsyncMock()
+        output = []
+        writer.write = output.append
+        await exchange(reader, writer, b"TV", 1920, 1080, AsyncMock())
+        self.assertEqual(output, [
+            frame(b"Synergy" + struct.pack("!HHI", 1, 8, 2) + b"TV"),
+            frame(b"DINF" + struct.pack("!7h", 0, 0, 1920, 1080, 0, 960, 540)),
+            frame(b"CALV"),
+        ])
+
+    async def test_oversized_frame_rejected_before_reading_body(self):
+        reader = asyncio.StreamReader()
+        reader.feed_data(struct.pack("!I", 0xffffffff))
+        with self.assertRaises(ValueError):
+            await asyncio.wait_for(read_frame(reader), 0.1)
+
+    async def test_screen_transitions_reset_pointer_and_gate_input(self):
+        remote = AsyncMock()
+        router = InputRouter(remote)
+        await router.handle(b"DMMV", struct.pack("!hh", 400, 200))
+        await router.handle(b"CINN", struct.pack("!hhIH", 400, 200, 0, 0))
+        await router.handle(b"DMMV", struct.pack("!hh", 404, 198))
+        await router.handle(b"COUT", b"")
+        await router.handle(b"DMDN", b"\x01")
+        await router.handle(b"CINN", struct.pack("!hhIH", 10, 10, 0, 0))
+        await router.handle(b"DMDN", b"\x01")
+        await router.handle(b"DKDN", struct.pack("!HHH", 0xef51, 0, 1))
+        await router.handle(b"DKDN", struct.pack("!HHH", ord("a"), 0, 1))
+        remote.move.assert_awaited_once_with(4, -2)
+        remote.click.assert_awaited_once()
+        remote.button.assert_awaited_once_with("left")
+        remote.text.assert_awaited_once_with("a")
+
+    async def test_standby_and_failed_probes_remove_screen(self):
+        probes = iter([False, True, None, None, True, False])
+        events = []
+
+        async def probe():
+            try:
+                return next(probes)
+            except StopIteration:
+                raise asyncio.CancelledError from None
+
+        async def connect():
+            events.append("connect")
+            try:
+                await asyncio.Future()
+            finally:
+                events.append("disconnect")
+
+        with self.assertRaises(asyncio.CancelledError):
+            await supervise(probe, connect, interval=0)
+        self.assertEqual(events, ["connect", "disconnect", "connect", "disconnect"])

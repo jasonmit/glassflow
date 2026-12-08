@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deskflow-glasshouse-bridge"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.12,<4"]
+
+[project.scripts]
+deskflow-glasshouse = "bridge.__main__:main"
+
+[tool.setuptools]
+packages = ["bridge"]
