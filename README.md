@@ -1,10 +1,10 @@
 # Glassflow
 
-Use your desktop mouse and keyboard to control an LG webOS TV running [Glasshouse](https://github.com/rorygallagher2024/glasshouse). Glassflow adds the TV to your [Deskflow](https://github.com/deskflow/deskflow) layout without modifying either project. Move your cursor off the edge of your desktop to control the TV, then move back to return.
+Use an LG webOS TV running [Glasshouse](https://github.com/rorygallagher2024/glasshouse) like a second screen for your mouse and keyboard. Glassflow adds the TV to your [Deskflow](https://github.com/deskflow/deskflow) layout, so you can move your cursor off the edge of your desktop to control webOS, then move back to return. The TV keeps showing its own apps and menus.
 
 It forwards pointer movement, clicks, scrolling, navigation keys, and text where the TV app accepts it. The TV screen drops out of Deskflow when the TV goes into standby or becomes unreachable, and returns automatically when the TV is ready.
 
-**Status:** Experimental, but stable in local use with Deskflow 1.26 on Linux and Glasshouse on an LG OLED48B4PUA. Glasshouse doesn’t report the visible pointer’s position, so the return edge can feel slightly offset depending on TV model / resolution - feel free to fork and customize for your needs.
+**Status:** Experimental, but stable in local use with Deskflow 1.26 on Linux and an LG OLED48B4PUA. The cursor may switch screens slightly before or after the visible edge.
 
 ## Setup
 
