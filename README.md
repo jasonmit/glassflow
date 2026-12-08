@@ -8,6 +8,12 @@ It forwards pointer movement, clicks, scrolling, navigation keys, and text where
 
 ## Setup
 
+Using a coding agent? Open this checkout in your agent and paste:
+
+> Set up the Deskflow–Glasshouse bridge on this computer. Follow [`AGENTS.md`](AGENTS.md) and verify the TV connects.
+
+For manual setup:
+
 1. Make sure the Glasshouse browser remote can control the TV.
 2. Add a screen named `TV` next to your desktop in Deskflow’s server layout. Keep TLS enabled and copy the server certificate’s SHA-256 fingerprint.
 3. From this checkout, install and run the bridge on the Deskflow server computer:
