@@ -1,6 +1,6 @@
-# Deskflow–Glasshouse Bridge
+# Glassflow
 
-Use your desktop mouse and keyboard to control an LG webOS TV running [Glasshouse](https://github.com/rorygallagher2024/glasshouse). The bridge adds the TV to your [Deskflow](https://github.com/deskflow/deskflow) layout without modifying either project. Move your cursor off the edge of your desktop to control the TV, then move back to return.
+Use your desktop mouse and keyboard to control an LG webOS TV running [Glasshouse](https://github.com/rorygallagher2024/glasshouse). Glassflow adds the TV to your [Deskflow](https://github.com/deskflow/deskflow) layout without modifying either project. Move your cursor off the edge of your desktop to control the TV, then move back to return.
 
 It forwards pointer movement, clicks, scrolling, navigation keys, and text where the TV app accepts it. The TV screen drops out of Deskflow when the TV goes into standby or becomes unreachable, and returns automatically when the TV is ready.
 
@@ -10,7 +10,7 @@ It forwards pointer movement, clicks, scrolling, navigation keys, and text where
 
 Using a coding agent? Open this checkout in your agent and paste:
 
-> Set up the Deskflow–Glasshouse bridge on this computer. Follow [`AGENTS.md`](AGENTS.md) and verify the TV connects.
+> Set up Glassflow on this computer. Follow [`AGENTS.md`](AGENTS.md) and verify the TV connects.
 
 For manual setup:
 
