@@ -45,6 +45,7 @@ class GlasshouseTests(unittest.IsolatedAsyncioTestCase):
             await remote.move(10000, 0)
             await remote.close()
             await remote.text("é")
+            await remote.backspace()
             power["systemOn"] = False
             self.assertFalse(await remote.ready())
 
@@ -55,4 +56,5 @@ class GlasshouseTests(unittest.IsolatedAsyncioTestCase):
             {"scroll": {"dx": 0, "dy": 1}},
             {"move": [{"dx": 100, "dy": 0}] * 100},
             {"action": "sendText", "value": {"text": "é", "replace": 0, "full": "é"}},
+            {"action": "keyboardKey", "value": "backspace"},
         ])

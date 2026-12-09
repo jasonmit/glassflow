@@ -2,7 +2,7 @@ import struct
 
 
 NAVIGATION = {
-    0xef08: "back", 0xef0d: "ok", 0xef1b: "back",
+    0xef0d: "ok", 0xef1b: "back",
     0xef51: "left", 0xef52: "up", 0xef53: "right", 0xef54: "down",
 }
 
@@ -52,7 +52,12 @@ class InputRouter:
                 key, modifiers = struct.unpack_from("!HH", body)
                 if modifiers & 0x1e:  # Control, Alt, Meta, Super
                     return
-                if key in NAVIGATION:
+                if key == 0xef08:
+                    if modifiers & 0x01:  # Shift
+                        await self.remote.button("back")
+                    else:
+                        await self.remote.backspace()
+                elif key in NAVIGATION:
                     await self.remote.button(NAVIGATION[key])
                 elif not 0xe000 <= key <= 0xf8ff and chr(key).isprintable():
                     await self.remote.text(chr(key))
