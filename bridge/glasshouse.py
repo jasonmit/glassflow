@@ -103,5 +103,8 @@ class GlasshouseRemote:
     async def button(self, name):
         await self.control("rcu", name)
 
+    async def backspace(self):
+        await self.control("keyboardKey", "backspace")
+
     async def text(self, value):
         await self.control("sendText", {"text": value, "replace": 0, "full": value})

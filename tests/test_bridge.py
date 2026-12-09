@@ -1,7 +1,7 @@
 import asyncio
 import struct
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 from bridge.__main__ import relay
 from bridge.availability import supervise
@@ -14,6 +14,44 @@ def frame(payload):
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_backspace_mapping_respects_shift_and_key_repeat(self):
+        for command in (b"DKDN", b"DKDL", b"DKRP"):
+            for key, modifiers, expected in (
+                (0xef08, 0, call.backspace()),
+                (0xef08, 0x01, call.button("back")),
+                (0xef1b, 0, call.button("back")),
+            ):
+                with self.subTest(command=command, key=key, modifiers=modifiers):
+                    remote = AsyncMock()
+                    router = InputRouter(remote)
+                    await router.handle(b"CINN", struct.pack("!hhIH", 10, 10, 0, 0))
+                    if command == b"DKRP":
+                        body = struct.pack("!HHHH", key, modifiers, 1, 1)
+                    else:
+                        body = struct.pack("!HHH", key, modifiers, 1)
+                    await router.handle(command, body)
+                    self.assertEqual(remote.mock_calls, [expected])
+
+    async def test_backspace_ignores_shortcuts_and_input_outside_tv(self):
+        for modifier in (0x02, 0x04, 0x08, 0x10):
+            for shift in (0, 0x01):
+                with self.subTest(modifier=modifier, shift=shift):
+                    remote = AsyncMock()
+                    router = InputRouter(remote)
+                    await router.handle(b"CINN", struct.pack("!hhIH", 10, 10, 0, 0))
+                    await router.handle(b"DKDN", struct.pack("!HHH", 0xef08, modifier | shift, 1))
+                    self.assertEqual(remote.mock_calls, [])
+
+        remote = AsyncMock()
+        router = InputRouter(remote)
+        for modifiers in (0, 0x01):
+            await router.handle(b"DKDN", struct.pack("!HHH", 0xef08, modifiers, 1))
+        await router.handle(b"CINN", struct.pack("!hhIH", 10, 10, 0, 0))
+        await router.handle(b"COUT", b"")
+        for modifiers in (0, 0x01):
+            await router.handle(b"DKDN", struct.pack("!HHH", 0xef08, modifiers, 1))
+        self.assertEqual(remote.mock_calls, [])
+
     async def test_pointer_loss_closes_idle_deskflow_session(self):
         registered = asyncio.Event()
         closed = asyncio.Event()
