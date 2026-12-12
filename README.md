@@ -8,6 +8,8 @@ It forwards pointer movement, clicks, scrolling, navigation keys, and text where
 
 Backspace deletes one character in the focused text field, where the TV app accepts text input. Shift+Backspace and Escape send the TV's Back command.
 
+Keyboard Volume Up and Volume Down keys adjust the TV volume while the cursor is on the TV.
+
 **Status:** Experimental, but stable in local use with Deskflow 1.26 on Linux and an LG OLED48B4PUA. The cursor may switch screens slightly before or after the visible edge - feel free to fork and customize for your TV settings.
 
 ## Setup

@@ -81,7 +81,10 @@ class GlasshouseRemote:
 
     async def scroll(self, dx, dy):
         def scale(delta):
-            return (1 if delta > 0 else -1) * max(1, round(abs(delta) / 120)) if delta else 0
+            if not delta:
+                return 0
+            steps = max(1, round(abs(delta) / 120))
+            return steps if delta > 0 else -steps
 
         if dx or dy:
             await self.pointer({"scroll": {"dx": -scale(dx), "dy": scale(dy)}})

@@ -1,3 +1,4 @@
+import struct
 import unittest
 
 import aiohttp
@@ -5,9 +6,43 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from bridge.glasshouse import GlasshouseRemote
+from bridge.input import InputRouter
 
 
 class GlasshouseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_volume_keys_only_control_tv_while_screen_active(self):
+        events = []
+
+        async def control(request):
+            events.append(await request.json())
+            return web.json_response({"ok": True})
+
+        app = web.Application()
+        app.router.add_post("/api/control", control)
+        async with TestServer(app) as server, aiohttp.ClientSession() as session:
+            remote = GlasshouseRemote(session, server.make_url("/"), None)
+            router = InputRouter(remote)
+            for key in (0xe0ae, 0xe0af):
+                body = struct.pack("!HHH", key, 0, 1)
+                await router.handle(b"DKDN", body)
+                await router.handle(b"CINN", struct.pack("!hhIH", 10, 10, 0, 0))
+                await router.handle(b"DKDN", body)
+                await router.handle(b"DKDL", body)
+                await router.handle(b"DKRP", struct.pack("!HHHH", key, 0, 1, 1))
+                for modifiers in (0x02, 0x04, 0x08, 0x10):
+                    await router.handle(b"DKDN", struct.pack("!HHH", key, modifiers, 1))
+                await router.handle(b"COUT", b"")
+                await router.handle(b"DKDN", body)
+
+        self.assertEqual(events, [
+            {"action": "volumeStep", "value": -1},
+            {"action": "volumeStep", "value": -1},
+            {"action": "volumeStep", "value": -1},
+            {"action": "volumeStep", "value": 1},
+            {"action": "volumeStep", "value": 1},
+            {"action": "volumeStep", "value": 1},
+        ])
+
     async def test_auth_payloads_and_standby_with_http_still_running(self):
         events = []
 

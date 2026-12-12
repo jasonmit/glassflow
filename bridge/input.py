@@ -5,6 +5,7 @@ NAVIGATION = {
     0xef0d: "ok", 0xef1b: "back",
     0xef51: "left", 0xef52: "up", 0xef53: "right", 0xef54: "down",
 }
+VOLUME_STEPS = {0xe0ae: -1, 0xe0af: 1}
 
 
 def entry_moves(x, y, width, height):
@@ -57,6 +58,8 @@ class InputRouter:
                         await self.remote.button("back")
                     else:
                         await self.remote.backspace()
+                elif key in VOLUME_STEPS:
+                    await self.remote.control("volumeStep", VOLUME_STEPS[key])
                 elif key in NAVIGATION:
                     await self.remote.button(NAVIGATION[key])
                 elif not 0xe000 <= key <= 0xf8ff and chr(key).isprintable():
