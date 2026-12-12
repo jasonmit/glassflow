@@ -1,7 +1,7 @@
 import asyncio
 import struct
 import unittest
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock, call, patch
 
 from bridge.__main__ import relay
 from bridge.availability import supervise
@@ -136,6 +136,27 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             frame(b"DINF" + struct.pack("!7h", 0, 0, 1920, 1080, 0, 960, 540)),
             frame(b"CALV"),
         ])
+
+    async def test_server_heartbeat_changes_read_deadline_until_reset(self):
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"".join(map(frame, (
+            b"Synergy" + struct.pack("!HH", 1, 8),
+            b"DSOP" + struct.pack("!I4si", 2, b"HART", 30000),
+            b"CALV",
+            b"CROP",
+            b"CBYE",
+        ))))
+        deadlines = []
+        writer = AsyncMock(spec=asyncio.StreamWriter)
+
+        async def record_deadline(operation, timeout):
+            deadlines.append(timeout)
+            return await operation
+
+        with patch("bridge.deskflow.asyncio.wait_for", record_deadline):
+            await exchange(reader, writer, b"TV", 1920, 1080, AsyncMock())
+
+        self.assertEqual(deadlines, [5, 20, 90, 90, 20])
 
     async def test_oversized_frame_rejected_before_reading_body(self):
         reader = asyncio.StreamReader()

@@ -5,6 +5,9 @@ import ssl
 import struct
 
 
+DEFAULT_READ_TIMEOUT = 20
+
+
 class DeskflowProtocolError(ValueError):
     """A Deskflow protocol failure safe to show in the service log."""
 
@@ -29,8 +32,9 @@ async def exchange(reader, writer, name, width, height, on_input):
     if major != 1 or minor < 8:
         raise DeskflowProtocolError("Deskflow protocol 1.8 required")
     await send_frame(writer, hello[:7] + struct.pack("!HHI", 1, 8, len(name)) + name)
+    read_timeout = DEFAULT_READ_TIMEOUT
     while True:
-        packet = await asyncio.wait_for(read_frame(reader), 20)
+        packet = await asyncio.wait_for(read_frame(reader), read_timeout)
         command, body = packet[:4], packet[4:]
         if command == b"QINF":
             await send_frame(writer, b"DINF" + struct.pack(
@@ -38,6 +42,18 @@ async def exchange(reader, writer, name, width, height, on_input):
             ))
         elif command == b"CALV":
             await send_frame(writer, b"CALV")
+        elif command == b"CROP":
+            read_timeout = DEFAULT_READ_TIMEOUT
+        elif command == b"DSOP":
+            if len(body) < 4:
+                raise DeskflowProtocolError("Invalid Deskflow options")
+            count, = struct.unpack_from("!I", body)
+            if count % 2 or len(body) != 4 + count * 4:
+                raise DeskflowProtocolError("Invalid Deskflow options")
+            for option, value in struct.iter_unpack("!4si", body[4:]):
+                if option == b"HART":
+                    # Deskflow gives the interval in ms and allows three missed beats.
+                    read_timeout = 3 * value / 1000 if value > 0 else None
         elif command == b"CBYE":
             return
         elif command in (b"EICV", b"EBSY", b"EUNK", b"EBAD"):
