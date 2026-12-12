@@ -14,6 +14,34 @@ def frame(payload):
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_leaving_tv_keeps_pending_click_and_drops_trailing_motion(self):
+        left = asyncio.Event()
+        router = AsyncMock()
+        remote = AsyncMock()
+
+        async def handle(command, body):
+            if command == b"COUT":
+                left.set()
+
+        async def run(receive):
+            await receive(b"CINN", struct.pack("!hhIH", 10, 10, 0, 0))
+            await receive(b"DMMV", struct.pack("!hh", 11, 10))
+            await receive(b"DMDN", b"\x01")
+            await receive(b"DMMV", struct.pack("!hh", 12, 10))
+            await receive(b"COUT", b"")
+            await left.wait()
+
+        async def wait_for_pointer_loss():
+            await asyncio.Future()
+
+        router.handle.side_effect = handle
+        remote.wait_for_pointer_loss.side_effect = wait_for_pointer_loss
+        client = AsyncMock()
+        client.run.side_effect = run
+        await asyncio.wait_for(relay(client, router, remote), 1)
+        self.assertEqual([args[0] for args, _ in router.handle.await_args_list],
+                         [b"CINN", b"DMMV", b"DMDN", b"COUT", b"COUT"])
+
     async def test_backspace_mapping_respects_shift_and_key_repeat(self):
         for command in (b"DKDN", b"DKDL", b"DKRP"):
             for key, modifiers, expected in (

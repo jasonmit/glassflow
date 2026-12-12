@@ -14,16 +14,24 @@ from .input import InputRouter
 
 
 async def relay(client, router, remote):
-    queue = asyncio.Queue(maxsize=128)
+    # Reserve one slot for the screen-leave event.
+    queue = asyncio.Queue(maxsize=129)
 
     async def receive(command, body):
         if command == b"COUT":
+            pending = []
             while not queue.empty():
-                queue.get_nowait()
-        try:
-            queue.put_nowait((command, body))
-        except asyncio.QueueFull:
-            raise ConnectionError("TV input backlog exceeded") from None
+                pending.append(queue.get_nowait())
+            # Keep motion before a click or key so it lands in the right place.
+            while pending and pending[-1][0] in (b"DMMV", b"DMRM"):
+                pending.pop()
+            for event in pending:
+                queue.put_nowait(event)
+            if pending and pending[-1][0] == b"COUT":
+                return
+        elif queue.qsize() >= queue.maxsize - 1:
+            raise ConnectionError("TV input backlog exceeded")
+        queue.put_nowait((command, body))
 
     async def forward():
         while True:
