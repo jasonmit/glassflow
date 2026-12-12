@@ -96,12 +96,10 @@ class GlasshouseRemote:
         ) as response:
             if response.status != 200:
                 raise ConnectionError("Glasshouse refused input")
-            # Unsupported or unfocused text fields are normal on webOS.
             result = await response.json()
-            if not isinstance(result, dict):
+            if not isinstance(result, dict) or type(result.get("ok")) is not bool:
                 raise ConnectionError("Invalid Glasshouse control response")
-            if result.get("ok") is not True and action != "sendText":
-                raise ConnectionError("Glasshouse rejected remote key")
+            # webOS can refuse individual actions without losing the connection.
 
     async def button(self, name):
         await self.control("rcu", name)

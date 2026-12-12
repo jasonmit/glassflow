@@ -10,6 +10,19 @@ from bridge.input import InputRouter
 
 
 class GlasshouseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_backspace_and_volume_do_not_end_input(self):
+        async def control(request):
+            payload = await request.json()
+            return web.json_response({"ok": payload["action"] == "rcu"})
+
+        app = web.Application()
+        app.router.add_post("/api/control", control)
+        async with TestServer(app) as server, aiohttp.ClientSession() as session:
+            remote = GlasshouseRemote(session, server.make_url("/"), None)
+            await remote.backspace()
+            await remote.control("volumeStep", 1)
+            await remote.button("left")
+
     async def test_volume_keys_only_control_tv_while_screen_active(self):
         events = []
 
