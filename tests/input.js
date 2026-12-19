@@ -1,9 +1,9 @@
 'use strict';
-const assert = require('assert').strict;
-const fs = require('fs');
-const vm = require('vm');
-const crypto = require('crypto');
-const { EventEmitter } = require('events');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const test = require('node:test');
 const source = require.resolve('../bridge/tv/input.js');
 
@@ -55,14 +55,14 @@ function tv(arch = 'arm', ws = false, head = Buffer.alloc(0), graphics = {}) {
     },
   };
   const modules = {
-    fs: devices,
-    net: {
+    'node:fs': devices,
+    'node:net': {
       connect(path) {
         assert.equal(path, '/run/lg');
         return socket;
       },
     },
-    http: {
+    'node:http': {
       request(opts) {
         assert.equal(opts.path, '/input?q=1');
         const req = new EventEmitter();

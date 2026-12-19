@@ -1,11 +1,11 @@
 'use strict';
 
-const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const file = path.join(__dirname, '../bridge/tv/controls.js');
 assert.ok(fs.existsSync(file), 'TV controls missing');
-const createControls = require('vm').runInThisContext(
+const createControls = require('node:vm').runInThisContext(
   `${fs.readFileSync(file, 'utf8')}\ncreateControls`
 );
 
@@ -100,7 +100,7 @@ const media = 'com.webos.media/getForegroundAppInfo';
 const acb = 'com.webos.service.acb/getForegroundAppInfo';
 function slowDiscovery(fallback) {
   let now = 1000;
-  const controls = require('vm').runInNewContext(
+  const controls = require('node:vm').runInNewContext(
     `${fs.readFileSync(file, 'utf8')}\ncreateControls`,
     {
       process: {

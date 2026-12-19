@@ -123,7 +123,7 @@ function createInput(luna, fatal) {
       done(null, value);
     },
     close() {
-      require('fs').writeFileSync(process.env.CLOSED, 'yes');
+      require('node:fs').writeFileSync(process.env.CLOSED, 'yes');
     },
   };
 }
@@ -202,8 +202,8 @@ createControls = (luna) => {
       return luna('example/stall', {}, done);
     }
     if (op === 'inherit') {
-      const fd = require('fs').openSync(`${process.env.CLOSED}.pipe`, 'w');
-      const { spawn } = require('child_process');
+      const fd = require('node:fs').openSync(`${process.env.CLOSED}.pipe`, 'w');
+      const { spawn } = require('node:child_process');
       if (value === 'stderr') {
         // Let the launcher exit before stdout closes.
         spawn('sleep', ['0.1'], { stdio: ['ignore', 'inherit', 'ignore'] });
@@ -211,7 +211,7 @@ createControls = (luna) => {
       } else {
         spawn('sleep', ['6'], { stdio: ['ignore', 'inherit', fd] });
       }
-      require('fs').closeSync(fd);
+      require('node:fs').closeSync(fd);
       if (value === 'malformed') {
         process.stdout.write('invalid\\n');
         return Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);

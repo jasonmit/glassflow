@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { execFile } = require('child_process');
+  const { execFile } = require('node:child_process');
   let fragment = '';
   let stopping = false;
   let children = [];

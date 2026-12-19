@@ -17,7 +17,7 @@ function helper(writeSync, openSync = () => 7) {
   const writes = [];
   stdout.write = (line) => replies.push(JSON.parse(line));
   const modules = {
-    child_process: {
+    'node:child_process': {
       execFile(command, args, opts, callback) {
         requests.push((reply) => {
           if (args[2].endsWith('/getPointerInputSocket') && reply.socketPath) {
@@ -28,7 +28,7 @@ function helper(writeSync, openSync = () => 7) {
         return { kill() {} };
       },
     },
-    fs: {
+    'node:fs': {
       writeSync,
       readFileSync(path) {
         if (path === '/proc/bus/input/devices') {
@@ -39,7 +39,7 @@ function helper(writeSync, openSync = () => 7) {
       openSync,
       closeSync: (fd) => closed.push(fd),
     },
-    net: {
+    'node:net': {
       connect() {
         const socket = new EventEmitter();
         socket.write = (bytes, ack) => {

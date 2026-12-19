@@ -16,7 +16,7 @@ INPUT_OWNER = ContextVar("input_owner", default=None)
 # Keep the SSH exec request small. Read only the trusted bundle, leaving
 # even a coalesced first JSON command untouched for the helper's readline.
 BOOTSTRAP = """
-const fs = require("fs");
+const fs = require("node:fs");
 function readExact(size) {
   const buf = Buffer.alloc(size);
   let offset = 0;

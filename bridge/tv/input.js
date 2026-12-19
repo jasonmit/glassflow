@@ -1,7 +1,7 @@
 function createInput(luna, fatal, held) {
   'use strict';
-  const fs = require('fs');
-  const crypto = require('crypto');
+  const fs = require('node:fs');
+  const crypto = require('node:crypto');
   let socket;
   let request;
   let opening;
@@ -25,7 +25,7 @@ function createInput(luna, fatal, held) {
     shifttab: 15,
   };
   const eventSize = /64/.test(process.arch) ? 24 : 16;
-  const endian = require('os').endianness();
+  const endian = require('node:os').endianness();
   let size;
   let x;
   let y;
@@ -401,14 +401,14 @@ function createInput(luna, fatal, held) {
   }
 
   function upgrade(path) {
-    const { URL } = require('url');
+    const { URL } = require('node:url');
     const url = new URL(path);
     const nonce = crypto.randomBytes(16).toString('base64');
     const accept = crypto
       .createHash('sha1')
       .update(`${nonce}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
       .digest('base64');
-    request = require(url.protocol === 'wss:' ? 'https' : 'http').request({
+    request = require(url.protocol === 'wss:' ? 'node:https' : 'node:http').request({
       hostname: url.hostname,
       port: url.port,
       path: url.pathname + url.search,
@@ -492,7 +492,7 @@ function createInput(luna, fatal, held) {
         if (ws) {
           upgrade(path);
         } else {
-          attach(require('net').connect(path));
+          attach(require('node:net').connect(path));
         }
       } catch (e) {
         lost(e);
