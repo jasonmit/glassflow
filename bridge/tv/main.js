@@ -113,8 +113,101 @@
     }
   });
 
+  function sendReply({ id, op }, error, value, outcome) {
+    if (id === 0) {
+      if (error) {
+        fatal();
+      }
+      return;
+    }
+    const result = error ? String(error.message || error) : value;
+    const reply = {
+      id,
+      outcome: outcome || (error ? error.outcome || 'refused' : 'applied'),
+      value: result ?? null,
+    };
+    if (op === 'ping' || op === 'ready') {
+      reply.uptime = process.uptime();
+    }
+    process.stdout.write(`${JSON.stringify(reply)}\n`);
+  }
+
+  // Return true when the command has already completed or must wait.
+  function handleFocus({ id, op, value }, line, done) {
+    if (
+      deferred &&
+      (op === 'leave' ||
+        op === 'retire' ||
+        ((op === 'cancelText' || op === 'cancelButton') && value === deferred.id))
+    ) {
+      deferred.done(null, 'Cancelled before dispatch', 'skipped');
+      deferred = null;
+    }
+    if (op === 'cancelText' && value !== textId) {
+      done(null);
+      return true;
+    }
+    if (input.editing && (op === 'text' || op === 'button')) {
+      if (deferred) {
+        done(new Error('Focus command pending'));
+      } else {
+        deferred = { id, line, done };
+      }
+      return true;
+    }
+    if (op === 'text') {
+      textId = id;
+    }
+    if (op === 'button' || (op === 'pointer' && value.click)) {
+      control('cancelText', null, () => {});
+    }
+    return false;
+  }
+
+  function execute({ id, op, value, deadline }, done) {
+    switch (op) {
+      case 'ping':
+        return done(null, true);
+      case 'retire':
+        input.retire();
+        return control('retire', null, done);
+      case 'leave':
+        input.retire();
+        return control('cancelText', null, done);
+      case 'open':
+        return input.open(done, value?.size, value?.compensate);
+      case 'pointer':
+        return input.pointer(value, done, id, deadline);
+      case 'cancelClick':
+        input.cancelClick(value);
+        return done(null);
+      case 'button':
+        if (buttonId !== undefined) {
+          return done(new Error('Keyboard busy'));
+        }
+        buttonId = id;
+        return input.button(value, done, deadline);
+      case 'cancelButton':
+        if (value === buttonId) {
+          input.cancelButton();
+        }
+        return done(null);
+      default:
+        return control(op, value, done, deadline);
+    }
+  }
+
   function dispatch(line) {
     let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return fatal();
+    }
+    if (typeof message?.id !== 'number' || typeof message.op !== 'string') {
+      return fatal();
+    }
+
     let owner = input;
     /** @type {CommandDone} */
     function done(error, value, outcome) {
@@ -124,100 +217,26 @@
       if (message.id === buttonId) {
         buttonId = undefined;
       }
-      if (message.id === 0) {
-        if (error) {
-          fatal();
-        }
-        return;
-      }
-      const result = error ? String(error.message || error) : value;
-      const reply = {
-        id: message.id,
-        outcome: outcome || (error ? error.outcome || 'refused' : 'applied'),
-        value: result ?? null,
-      };
-      if (message.op === 'ping' || message.op === 'ready') {
-        reply.uptime = process.uptime();
-      }
-      process.stdout.write(`${JSON.stringify(reply)}\n`);
+      sendReply(message, error, value, outcome);
     }
+
     try {
-      message = JSON.parse(line);
-      if (typeof message.id !== 'number' || typeof message.op !== 'string') {
-        return fatal();
-      }
-      const deadline = message.deadline;
-      if (deadline !== undefined && process.uptime() >= deadline) {
+      if (message.deadline !== undefined && process.uptime() >= message.deadline) {
         return done(null, 'Input expired in transit', 'expired');
       }
-      if (
-        deferred &&
-        (message.op === 'leave' ||
-          message.op === 'retire' ||
-          ((message.op === 'cancelText' || message.op === 'cancelButton') &&
-            message.value === deferred.id))
-      ) {
-        deferred.done(null, 'Cancelled before dispatch', 'skipped');
-        deferred = null;
-      }
-      if (message.op === 'cancelText' && message.value !== textId) {
+      if (message.op === 'reset') {
+        try {
+          reset();
+        } catch {
+          return fatal();
+        }
+        owner = input;
         return done(null);
       }
-      if (input.editing && (message.op === 'text' || message.op === 'button')) {
-        if (deferred) {
-          return done(new Error('Focus command pending'));
-        }
-        deferred = { id: message.id, line, done };
-        return;
-      }
-      if (message.op === 'text') {
-        textId = message.id;
-      }
-      if (message.op === 'button' || (message.op === 'pointer' && message.value.click)) {
-        control('cancelText', null, () => {});
-      }
-      switch (message.op) {
-        case 'ping':
-          return done(null, true);
-        case 'retire':
-          input.retire();
-          return control('retire', null, done);
-        case 'leave':
-          input.retire();
-          return control('cancelText', null, done);
-        case 'reset':
-          try {
-            reset();
-          } catch {
-            return fatal();
-          }
-          owner = input;
-          return done(null);
-        case 'open':
-          return input.open(done, message.value?.size, message.value?.compensate);
-        case 'pointer':
-          return input.pointer(message.value, done, message.id, deadline);
-        case 'cancelClick':
-          input.cancelClick(message.value);
-          return done(null);
-        case 'button':
-          if (buttonId !== undefined) {
-            return done(new Error('Keyboard busy'));
-          }
-          buttonId = message.id;
-          return input.button(message.value, done, deadline);
-        case 'cancelButton':
-          if (message.value === buttonId) {
-            input.cancelButton();
-          }
-          return done(null);
-        default:
-          return control(message.op, message.value, done, deadline);
+      if (!handleFocus(message, line, done)) {
+        execute(message, done);
       }
     } catch (error) {
-      if (!message) {
-        return fatal();
-      }
       done(error);
     }
   }
