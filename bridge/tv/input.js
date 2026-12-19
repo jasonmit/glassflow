@@ -14,6 +14,7 @@ function createInput(luna, fatal, held) {
   let retry;
   let retryIndex = 0;
   const retryDelays = [50, 150, 450, 1350];
+  // Linux evdev key codes for the LGE Network Input device.
   const keys = {
     left: 105,
     right: 106,
@@ -268,7 +269,7 @@ function createInput(luna, fatal, held) {
       press(keys[name], 50, release);
     }
     if (name === 'shifttab') {
-      press(42, 80, tap);
+      press(42, 80, tap); // Hold KEY_LEFTSHIFT before tapping Tab.
     } else {
       tap();
     }
@@ -350,10 +351,11 @@ function createInput(luna, fatal, held) {
         let start = 2;
         // No extensions, server masks or large messages on this input channel.
         if (
-          rest[0] & 112 ||
+          rest[0] & 112 || // RSV1–3 must be clear.
           size >= 127 ||
           (op >= 3 && op <= 7) ||
           op >= 11 ||
+          // Control frames must set FIN and carry at most 125 bytes.
           (op >= 8 && (!(rest[0] & 128) || size > 125))
         ) {
           return lost(new Error('Invalid pointer frame'));
@@ -375,7 +377,7 @@ function createInput(luna, fatal, held) {
           return lost(new Error('Pointer WebSocket closed'));
         }
         if (op === 9) {
-          write(masked(10, body));
+          write(masked(10, body)); // Pong echoes the ping payload.
         }
       }
     }

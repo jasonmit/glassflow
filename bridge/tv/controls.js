@@ -164,7 +164,7 @@ function createControls(luna, input, editing) {
 
   function playPause(deadline, done) {
     const owner = session;
-    // LG players use separate pause/play keys. HDMI-CEC toggles on play.
+    // LG players use KEY_PAUSE (119) and KEY_PLAY (207). HDMI-CEC toggles on play.
     function toggle(players, state, type) {
       const playing = players.some(
         (player) => player?.[state] === 'playing' && player[type] !== 'external input'
@@ -212,7 +212,8 @@ function createControls(luna, input, editing) {
     }
   }
 
-  // Index is the Linux key code. Network input has no Shift modifier.
+  // Index is the Linux key code. Spaces pad unused slots; KEY_SPACE is 57.
+  // Network input has no Shift modifier.
   const layout = "  1234567890-=  qwertyuiop[]  asdfghjkl;'` \\zxcvbnm,./";
   function typeKeys(edit, done) {
     const total = edit.replace + edit.text.length;
@@ -233,6 +234,7 @@ function createControls(luna, input, editing) {
       if (error || pos === total) {
         return done(error, null);
       }
+      // Send KEY_BACKSPACE (14) once per character to replace.
       const code = pos < edit.replace ? 14 : codes[pos - edit.replace];
       pos++;
       write(key, { keyCode: code }, next, edit);

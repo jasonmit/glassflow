@@ -48,6 +48,7 @@ async def exchange(reader, writer, name, width, height, on_input):
         frames += 1
         command, body = packet[:4], packet[4:]
         if command == b"QINF":
+            # DINF fields: screen origin, dimensions, unused field, cursor position.
             await send_frame(
                 writer,
                 b"DINF" + struct.pack("!7h", 0, 0, width, height, 0, width // 2, height // 2),
@@ -61,6 +62,7 @@ async def exchange(reader, writer, name, width, height, on_input):
         elif command == b"DSOP":
             if len(body) < 4:
                 raise DeskflowProtocolError("Invalid Deskflow options")
+            # DSOP counts 32-bit words, two per option (ID and value).
             (count,) = struct.unpack_from("!I", body)
             if count % 2 or len(body) != 4 + count * 4:
                 raise DeskflowProtocolError("Invalid Deskflow options")

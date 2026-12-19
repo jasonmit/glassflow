@@ -6,26 +6,31 @@ from time import monotonic
 from .ssh import CommandError
 from .worker import SerialWorker, close_workers
 
+# Deskflow KeyIDs (KeyTypes.h) mapped to TV actions.
 NAVIGATION = {
     0xEF09: "tab",
-    0xEE20: "shifttab",
-    0xEF0D: "ok",
-    0xEF1B: "back",
+    0xEE20: "shifttab",  # LeftTab can arrive as a distinct key.
+    0xEF0D: "ok",  # Enter
+    0xEF1B: "back",  # Escape
     0xEF51: "left",
     0xEF52: "up",
     0xEF53: "right",
     0xEF54: "down",
 }
+# Shift+Backspace navigates back; plain Backspace edits text.
 SHIFT_NAVIGATION = {0xEF08: "back", 0xEF09: "shifttab"}
+
+# Normalize keypad KeyIDs to their regular keyboard equivalents.
 KEYPAD = {
     0xEF80: ord(" "),
-    0xEF89: 0xEF09,
-    0xEF8D: 0xEF0D,
-    0xEF96: 0xEF51,
-    0xEF97: 0xEF52,
-    0xEF98: 0xEF53,
-    0xEF99: 0xEF54,
+    0xEF89: 0xEF09,  # Tab
+    0xEF8D: 0xEF0D,  # Enter
+    0xEF96: 0xEF51,  # Left
+    0xEF97: 0xEF52,  # Up
+    0xEF98: 0xEF53,  # Right
+    0xEF99: 0xEF54,  # Down
     0xEFBD: ord("="),
+    # Keypad operators and digits have consecutive IDs from Multiply through 9.
     **{0xEFAA + i: ord(char) for i, char in enumerate("*+,-./0123456789")},
 }
 VOLUME_STEPS = {0xE0AE: -1, 0xE0AF: 1}
@@ -33,7 +38,7 @@ MUTE = 0xE0AD
 PLAY_PAUSE = 0xE0B3
 MAX_KEY_REPEATS = 32  # Bound serial TV requests from a single packet.
 MAX_SCREEN_SIZE = 10000
-WHEEL_TICK = 120
+WHEEL_TICK = 120  # Deskflow wheel units per notch.
 CONTROL_TTL = 0.5
 LOST_FOCUS = object()
 
@@ -210,6 +215,7 @@ class InputRouter:
                 await self.remote.scroll(ticks_x, ticks_y, deadline=deadline)
 
     def _key(self, command, body, deadline):
+        # The button identifies the physical key across press, repeat and release.
         if command == b"DKRP":
             key, modifiers, count, button = struct.unpack_from("!HHHH", body)
             if button not in self.pressed:
@@ -240,5 +246,6 @@ class InputRouter:
                 return
             if count:
                 self.volume.submit((VOLUME_STEPS[key], (deadline,) * count), merge=_merge_volume)
+        # Deskflow uses Unicode's private-use range for special keys.
         elif not 0xE000 <= key <= 0xF8FF and chr(key).isprintable():
             self.queue_control(deadline, self.remote.text, chr(key), count=count, edit=True)
