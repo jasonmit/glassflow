@@ -59,7 +59,7 @@ def resolve_bindings(overrides):
         raise ValueError("bindings must be a JSON object")
     for name, action in overrides.items():
         if name not in DEFAULT_BINDINGS:
-            raise ValueError(f"Unknown input {name!a}; run 'glassflow bindings'")
+            raise ValueError(f"Unknown input {name!a}; run 'glassflow bindings --all'")
         if not isinstance(action, str) or action not in ACTIONS:
-            raise ValueError(f"Invalid action for {name}; run 'glassflow bindings'")
+            raise ValueError(f"Invalid action for {name}; run 'glassflow bindings --actions'")
     return DEFAULT_BINDINGS | overrides

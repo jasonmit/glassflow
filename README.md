@@ -69,7 +69,7 @@ Native key fallback supports lowercase English letters, digits, spaces and unshi
 ## Configuration
 
 ```sh
-glassflow bindings      # View current bindings and defaults
+glassflow bindings      # View active controls by category
 glassflow config edit   # Customize controls and display settings
 ```
 

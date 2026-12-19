@@ -5,11 +5,13 @@ Run [setup](README.md#quick-start) once. Glassflow saves settings in `~/.config/
 These commands work offline:
 
 ```sh
-glassflow bindings          # Inputs, actions and defaults
-glassflow config show       # Current controls and display settings
-glassflow config edit       # Edit those settings
-glassflow config validate   # Check the saved configuration
-glassflow config path       # Locate the file
+glassflow bindings           # Active controls, grouped by category
+glassflow bindings --all     # All inputs and their JSON mappings
+glassflow bindings --actions # Available actions and their identifiers
+glassflow config show        # Current controls and display settings
+glassflow config edit        # Edit those settings
+glassflow config validate    # Check the saved configuration
+glassflow config path        # Locate the file
 ```
 
 `config edit` opens a private copy in `$VISUAL`, `$EDITOR` or `vi`, in that order. Use a trusted editor that waits until you close the file. For VS Code:
@@ -24,7 +26,7 @@ Use `config edit` to repair invalid controls or display settings. If the JSON it
 
 ## Keyboard and mouse bindings
 
-Override individual [default controls](README.md#controls) using the names from `glassflow bindings`.
+Use the input names from `glassflow bindings --all` and action names from `glassflow bindings --actions` to override the [default controls](README.md#controls).
 
 This example maps right-click to Back, disables F1 and assigns Play/Pause to F6:
 

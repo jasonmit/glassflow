@@ -81,9 +81,41 @@ class SetupTests(unittest.TestCase):
 
     def test_bindings_before_setup_show_defaults_without_creating_files(self):
         self.assertIsNone(parse_args(["bindings"]))
-        self.assertRegex(self.output.getvalue(), r"mouse3\s+none")
-        self.assertRegex(self.output.getvalue(), r"f5\s+input")
+        output = self.output.getvalue()
+        for section in ("Mouse", "Navigation", "Text editing", "Remote", "Media"):
+            self.assertIn(section, output.splitlines())
+        self.assertRegex(output, r"F5\s+\|\s+Input selector")
+        self.assertRegex(output, r"Arrow keys\s+\|\s+Navigate")
+        self.assertRegex(output, r"Shift\+Tab\s+\|\s+Previous focus")
+        for hidden in ("Right click", "F6", "Default", "Actions:", "\x1b"):
+            self.assertNotIn(hidden, output)
         self.assertFalse(self.config.exists())
+        self.session.start.assert_not_awaited()
+
+    def test_bindings_show_overrides_and_expand_remapped_arrows(self):
+        self.save_settings(bindings={"left": "back", "f1": "none", "f6": "playpause"})
+        parse_args(["bindings"])
+        output = self.output.getvalue()
+        self.assertRegex(output, r"Left\s+\|\s+Back\s+\|\s+Default: Left")
+        self.assertRegex(output, r"Right\s+\|\s+Right")
+        self.assertRegex(output, r"F6\s+\|\s+Play/Pause\s+\|\s+Custom")
+        self.assertNotIn("Arrow keys", output)
+        self.assertNotIn("F1 ", output)
+
+    def test_bindings_all_includes_disabled_and_unassigned_inputs(self):
+        self.save_settings(bindings={"f1": "none"})
+        parse_args(["bindings", "--all"])
+        output = self.output.getvalue()
+        self.assertIn('"f1": "none"', output)
+        self.assertIn('"mouse3": "none"', output)
+        self.assertIn('"shift+tab": "shifttab"', output)
+        self.assertIn('"left": "left"', output)
+
+    def test_actions_available_even_with_bad_binding(self):
+        self.save_settings(bindings={"f1": "invalid"})
+        parse_args(["bindings", "--actions"])
+        self.assertRegex(self.output.getvalue(), r"input\s+\|\s+Input selector")
+        self.assertRegex(self.output.getvalue(), r"none\s+\|\s+Unassigned")
         self.session.start.assert_not_awaited()
 
     def test_offline_inspection_hides_connection_and_does_not_rewrite(self):
@@ -97,7 +129,7 @@ class SetupTests(unittest.TestCase):
             self.assertIsNone(parse_args(command))
         output = self.output.getvalue()
         self.assertIn(str(self.config), output)
-        self.assertRegex(output, r"mouse3\s+back")
+        self.assertRegex(output, r"Right click\s+\|\s+Back")
         for private in ("private-tv", PIN, "private-screen"):
             self.assertNotIn(private, output)
         self.session.start.assert_not_awaited()
