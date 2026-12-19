@@ -2,22 +2,16 @@ import argparse
 import asyncio
 import hashlib
 import json
-import os
 import re
 import shlex
 import ssl
-import tempfile
-from pathlib import Path
 
-from .input import MAX_SCREEN_SIZE
+from . import config
+from .bindings import ACTIONS, DEFAULT_BINDINGS, resolve_bindings
 from .ssh import CommandError, SSHSession
 
 OPEN_ATTEMPTS = 3
 OPEN_RETRY_DELAY = 0.5
-
-
-def _reject_password():
-    raise ValueError("the client private key must be unencrypted")
 
 
 def _local_pin(root):
@@ -60,27 +54,8 @@ async def _check(host):
         await session.close()
 
 
-def _save(config, settings):
-    config.parent.mkdir(parents=True, exist_ok=True)
-    file = tempfile.NamedTemporaryFile(mode="w", dir=config.parent, delete=False)
-    try:
-        with file:
-            json.dump(settings, file, indent=2)
-            file.write("\n")
-        os.replace(file.name, config)
-    finally:
-        Path(file.name).unlink(missing_ok=True)
-
-
-def parse_args(argv=None):
-    root = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
-    config = root / "glassflow/config.json"
-    parser = argparse.ArgumentParser(
-        prog="glassflow", description="Use a webOS TV as a Deskflow screen"
-    )
-    parser.add_argument(
-        "command", nargs="?", choices=["setup"], help="Check TV access and save settings"
-    )
+def _options():
+    parser = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
     parser.add_argument("--ssh", help="OpenSSH alias or user@host")
     parser.add_argument("--deskflow-host")
     parser.add_argument("--deskflow-port", type=int)
@@ -112,103 +87,104 @@ def parse_args(argv=None):
     client.add_argument(
         "--no-client-certificate", action="store_true", help="Clear the client PEM path"
     )
-    args = parser.parse_args(argv)
-    setup = vars(args).pop("command") == "setup"
-    auto_size = vars(args).pop("auto_size")
-    clear_client = vars(args).pop("no_client_certificate")
-    if auto_size and (args.width is not None or args.height is not None):
-        parser.error("--auto-size conflicts with --width and --height")
-    defaults = {
-        "deskflow_host": "127.0.0.1",
-        "deskflow_port": 24800,
-        "screen": "TV",
-        "compensate_motion": True,
-    }
+    return parser
+
+
+def _settings(saved, options, setup, root):
+    settings = config.DEFAULTS | {"align_entry": setup} | saved
+    endpoint_changed = any(
+        key in options and options[key] != settings[key]
+        for key in ("deskflow_host", "deskflow_port")
+    )
+    if endpoint_changed and "server_fingerprint" in saved and "server_fingerprint" not in options:
+        raise ValueError("Changing Deskflow host or port requires --server-fingerprint")
+    if options.pop("auto_size", False):
+        if "width" in options or "height" in options:
+            raise ValueError("--auto-size conflicts with --width and --height")
+        settings.pop("width", None)
+        settings.pop("height", None)
+    if options.pop("no_client_certificate", False):
+        if "client_certificate" in options:
+            raise ValueError("--no-client-certificate conflicts with --client-certificate")
+        settings.pop("client_certificate", None)
+    settings.update(options)
+    if setup:
+        if "ssh" not in settings:
+            settings["ssh"] = input("TV SSH alias or user@host: ").strip()
+        if "server_fingerprint" not in settings:
+            local = settings["deskflow_host"] in ("localhost", "127.0.0.1", "::1")
+            pin = _local_pin(root) if local else ""
+            default = f" [{pin}]" if pin else ""
+            settings["server_fingerprint"] = (
+                input(f"Deskflow SHA-256 fingerprint{default}: ").strip() or pin
+            )
+    return config.validate(settings)
+
+
+def _config_command(path, command):
+    if command == "path":
+        print(path)
+        return
+    editing = command == "edit"
+    saved, original = config.load(path, editing=editing)
+    settings = config.DEFAULTS | saved
+    if command == "bindings":
+        effective = resolve_bindings(settings["bindings"])
+        print(f"{'Input':<16} {'Action':<16} Default")
+        for name, default in DEFAULT_BINDINGS.items():
+            print(f"{name:<16} {effective[name]:<16} {default}")
+        print("\nActions:", ", ".join(sorted(ACTIONS)))
+        return
+    config.validate(settings, editing=editing)
+    if command == "show":
+        print(json.dumps(config.preferences(settings), indent=2))
+    elif command == "validate":
+        print("Configuration valid.")
+    elif command == "edit":
+        current = config.preferences(settings)
+        edited = config.edit_preferences(current)
+        # JSON distinguishes booleans from numbers even though True == 1 in Python.
+        if json.dumps(edited, sort_keys=True) == json.dumps(current, sort_keys=True):
+            print("No changes.")
+            return
+        config.save_preferences(path, saved, original, edited)
+        print("Saved. Restart Glassflow to apply changes.")
+
+
+def parse_args(argv=None):
+    flags = _options()
+    parser = argparse.ArgumentParser(
+        prog="glassflow", description="Use a webOS TV as a Deskflow screen", parents=[flags]
+    )
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("setup", parents=[flags], help="Check TV access and save settings")
+    commands.add_parser("bindings", help="List effective and default bindings")
+    offline = commands.add_parser("config", help="Manage local settings offline")
+    offline.add_argument("action", choices=["show", "path", "validate", "edit"])
+    options = vars(parser.parse_args(argv))
+    command = options.pop("command")
+    path = config.path()
     try:
-        if config.exists():
-            saved = json.loads(config.read_text())
-            if not isinstance(saved, dict):
-                raise ValueError("Expected a settings object")
-            for key, value in saved.items():
-                expected = {
-                    "width": int,
-                    "height": int,
-                    "deskflow_port": int,
-                    "align_entry": bool,
-                    "compensate_motion": bool,
-                }.get(key, str)
-                if key not in vars(args) or type(value) is not expected:
-                    raise ValueError(f"Invalid setting: {key}")
-            defaults.update(saved)
-            if args.server_fingerprint is None and "server_fingerprint" in saved:
-                if args.deskflow_host not in (
-                    None,
-                    defaults["deskflow_host"],
-                ) or args.deskflow_port not in (None, defaults["deskflow_port"]):
-                    parser.error("Changing Deskflow host or port requires --server-fingerprint")
-        for key, value in defaults.items():
-            if getattr(args, key) is None:
-                setattr(args, key, value)
-        if not args.deskflow_host or any(c.isspace() for c in args.deskflow_host):
-            parser.error("--deskflow-host must be nonempty and contain no whitespace")
-        if auto_size:
-            args.width = args.height = None
-        if clear_client:
-            args.client_certificate = None
-        if setup:
-            if args.ssh is None:
-                args.ssh = input("TV SSH alias or user@host: ").strip()
-            if args.server_fingerprint is None:
-                pin = (
-                    _local_pin(root)
-                    if args.deskflow_host in ("localhost", "127.0.0.1", "::1")
-                    else ""
-                )
-                default = f" [{pin}]" if pin else ""
-                args.server_fingerprint = (
-                    input(f"Deskflow SHA-256 fingerprint{default}: ").strip() or pin
-                )
+        if command in ("config", "bindings"):
+            action = options.pop("action", command)
+            if options:
+                parser.error("Connection and display flags are for setup or running Glassflow")
+            _config_command(path, action)
+            return None
+        saved, original = config.load(path)
+        settings = _settings(saved, options, command == "setup", path.parent.parent)
+        if command == "setup":
+            asyncio.run(_check(settings["ssh"]))
+            config.save(path, settings, original)
+            print(
+                f"TV ready. Saved {path}. Add {settings['screen']} to Deskflow, then run glassflow."
+            )
+            return None
+        settings["server_fingerprint"] = bytes.fromhex(
+            settings["server_fingerprint"].replace(":", "")
+        )
+        for key in ("width", "height", "client_certificate"):
+            settings.setdefault(key, None)
+        return argparse.Namespace(**settings)
     except (OSError, ValueError, EOFError) as exc:
-        parser.error(f"Cannot read settings from {config}: {exc}")
-
-    if not args.ssh or args.ssh.startswith("-") or not args.ssh.isprintable() or " " in args.ssh:
-        parser.error("Provide --ssh with an SSH alias or user@host, or run glassflow setup")
-    try:
-        fingerprint = bytes.fromhex((args.server_fingerprint or "").replace(":", ""))
-        if len(fingerprint) != 32:
-            raise ValueError
-    except ValueError:
-        parser.error("--server-fingerprint must contain 32 hexadecimal bytes")
-    if not 1 <= args.deskflow_port <= 65535:
-        parser.error("--deskflow-port must be between 1 and 65535")
-    if (args.width is None) != (args.height is None):
-        parser.error("Specify --width and --height together")
-    if args.width is not None and not all(
-        2 <= size <= MAX_SCREEN_SIZE for size in (args.width, args.height)
-    ):
-        parser.error(f"Screen dimensions must be between 2 and {MAX_SCREEN_SIZE}")
-    if not args.screen or len(args.screen.encode()) > 128 or any(c.isspace() for c in args.screen):
-        parser.error("--screen must contain 1 to 128 bytes without whitespace")
-    if args.client_certificate is not None:
-        try:
-            args.client_certificate = str(Path(args.client_certificate).expanduser().absolute())
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            context.load_cert_chain(args.client_certificate, password=_reject_password)
-        except (OSError, ValueError, RuntimeError) as exc:
-            parser.error(f"Invalid --client-certificate: {exc}")
-    if args.align_entry is None:
-        args.align_entry = setup
-    if not setup:
-        args.server_fingerprint = fingerprint
-        return args
-
-    try:
-        asyncio.run(_check(args.ssh))
-    except OSError as exc:
         parser.error(str(exc))
-    try:
-        settings = {k: v for k, v in vars(args).items() if v is not None}
-        _save(config, settings)
-    except OSError as exc:
-        parser.error(f"Cannot save {config}: {exc}")
-    print(f"TV ready. Saved {config}. Add {args.screen} to Deskflow, then run glassflow.")

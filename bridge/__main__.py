@@ -168,7 +168,7 @@ async def relay(client, router, ssh):
             task.result()
 
 
-async def serve(client, ssh, align_entry, interval=2, *, compensate_motion=True):
+async def serve(client, ssh, align_entry, interval=2, *, compensate_motion=True, **router_options):
     override = [client.width, client.height] if client.width is not None else None
 
     async def probe():
@@ -183,7 +183,7 @@ async def serve(client, ssh, align_entry, interval=2, *, compensate_motion=True)
             connection.warning("TV input not ready: %s", error)
             return
         client.width, client.height = size
-        router = InputRouter(TVRemote(ssh), align_entry=align_entry, screen_size=size)
+        router = InputRouter(TVRemote(ssh), align_entry, screen_size=size, **router_options)
         await relay(client, router, ssh)
         await ssh.stream("retire", None)
 
@@ -208,7 +208,15 @@ async def run(args):
                 args.server_fingerprint,
                 args.client_certificate,
             )
-            await serve(client, ssh, args.align_entry, compensate_motion=args.compensate_motion)
+            await serve(
+                client,
+                ssh,
+                args.align_entry,
+                compensate_motion=args.compensate_motion,
+                bindings=args.bindings,
+                scroll_speed=args.scroll_speed,
+                invert_scroll=args.invert_scroll,
+            )
         except (OSError, EOFError, struct.error, ValueError) as error:
             reason = (
                 error

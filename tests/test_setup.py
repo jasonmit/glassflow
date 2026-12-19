@@ -1,6 +1,9 @@
 import io
+import json
 import os
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -65,9 +68,207 @@ class SetupTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root)))
         self.errors = self.enterContext(redirect_stderr(io.StringIO()))
-        self.enterContext(redirect_stdout(io.StringIO()))
+        self.output = self.enterContext(redirect_stdout(io.StringIO()))
+        self.config = self.root / "glassflow/config.json"
         self.session = AsyncMock()
         self.enterContext(patch("bridge.setup.SSHSession", return_value=self.session))
+
+    def save_settings(self, **extra):
+        self.config.parent.mkdir(mode=0o700, exist_ok=True)
+        self.config.write_text(
+            json.dumps({"ssh": "private-tv", "server_fingerprint": PIN, **extra})
+        )
+
+    def test_bindings_before_setup_show_defaults_without_creating_files(self):
+        self.assertIsNone(parse_args(["bindings"]))
+        self.assertRegex(self.output.getvalue(), r"mouse3\s+none")
+        self.assertRegex(self.output.getvalue(), r"f5\s+input")
+        self.assertFalse(self.config.exists())
+        self.session.start.assert_not_awaited()
+
+    def test_offline_inspection_hides_connection_and_does_not_rewrite(self):
+        self.save_settings(bindings={"mouse3": "back"}, screen="private-screen")
+        before = self.config.read_bytes()
+        self.assertIsNone(parse_args(["config", "show"]))
+        settings = json.loads(self.output.getvalue())
+        self.assertEqual(settings["bindings"], {"mouse3": "back"})
+        self.assertTrue(settings["compensate_motion"])
+        for command in (["config", "validate"], ["config", "path"], ["bindings"]):
+            self.assertIsNone(parse_args(command))
+        output = self.output.getvalue()
+        self.assertIn(str(self.config), output)
+        self.assertRegex(output, r"mouse3\s+back")
+        for private in ("private-tv", PIN, "private-screen"):
+            self.assertNotIn(private, output)
+        self.session.start.assert_not_awaited()
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_setup_preserves_overrides_and_scroll_settings(self):
+        self.save_settings(bindings={"f1": "none"}, scroll_speed=0.5, invert_scroll=True)
+        self.session.request.return_value = True
+        parse_args(["setup", "--screen", "Den"])
+        args = parse_args([])
+        self.assertEqual(args.bindings, {"f1": "none"})
+        self.assertEqual(args.scroll_speed, 0.5)
+        self.assertTrue(args.invert_scroll)
+        self.assertEqual(args.screen, "Den")
+
+    def test_invalid_settings_fail_closed_for_run_and_validate(self):
+        for extra in (
+            {"bindings": {"mouse3": "reset"}},
+            {"bindings": {"f5": "exec echo bad"}},
+            {"bindings": {"f2": 42}},
+            {"bindings": {"a": "back"}},
+            {"bindings": {"f7": []}},
+            {"bindings": []},
+            {"scroll_speed": True},
+            {"scroll_speed": 0},
+            {"scroll_speed": 5},
+            {"scroll_speed": float("nan")},
+            {"invert_scroll": 1},
+            {"command": "setup"},
+        ):
+            self.save_settings(**extra)
+            for command in ([], ["config", "validate"]):
+                with self.subTest(extra=extra, command=command), self.assertRaises(SystemExit):
+                    parse_args(command)
+        self.session.start.assert_not_awaited()
+
+    def test_duplicate_fields_are_not_silently_overridden(self):
+        self.save_settings()
+        self.config.write_text(
+            self.config.read_text()[:-1] + ', "bindings":{"f1":"red","f1":"none"}}'
+        )
+        with self.assertRaises(SystemExit):
+            parse_args([])
+        self.assertIn("Duplicate", self.errors.getvalue())
+
+    def edit(self, script):
+        editor = self.root / "editor stub.py"
+        editor.write_text(
+            "import json, sys, pathlib\n"
+            "path = pathlib.Path(sys.argv[-1])\n"
+            "data = json.loads(path.read_text())\n" + script
+        )
+        command = shlex.join([sys.executable, "-I", str(editor)])
+        with patch.dict(os.environ, VISUAL=command, EDITOR="unused"):
+            return parse_args(["config", "edit"])
+
+    def test_editor_only_sees_preferences_and_saves_privately(self):
+        client = self.root / "private.pem"
+        make_client_pem(client)
+        self.save_settings(screen="Den", client_certificate=str(client), width=800, height=600)
+        before = json.loads(self.config.read_text())
+        self.edit(
+            "assert set(data) == {'width','height','bindings','align_entry','compensate_motion','scroll_speed','invert_scroll'}\n"
+            "assert path.stat().st_mode & 0o077 == 0\n"
+            "assert path.parent.stat().st_mode & 0o077 == 0\n"
+            "del data['width'], data['height']\n"
+            "data['bindings']['mouse3'] = 'back'\n"
+            "path.write_text(json.dumps(data))\n"
+        )
+        after = json.loads(self.config.read_text())
+        for name in ("screen", "ssh", "server_fingerprint", "client_certificate"):
+            self.assertEqual(after[name], before[name])
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        args = parse_args([])
+        self.assertEqual(args.bindings, {"mouse3": "back"})
+        self.assertIsNone(args.width)
+        self.session.start.assert_not_awaited()
+
+    def test_editor_cannot_change_connection_or_publish_invalid_settings(self):
+        self.save_settings()
+        before = self.config.read_bytes()
+        for changes in (
+            {"screen": "other"},
+            {"ssh": "other"},
+            {"deskflow_host": "other"},
+            {"deskflow_port": 1234},
+            {"server_fingerprint": "ab" * 32},
+            {"client_certificate": "/tmp/key"},
+            {"width": 1920},
+            {"bindings": {"f1": "retire"}},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(SystemExit):
+                self.edit(f"path.write_text({json.dumps(changes)!r})")
+            self.assertEqual(self.config.read_bytes(), before)
+
+    def test_failed_editor_preserves_original_bytes(self):
+        self.save_settings()
+        before = self.config.read_bytes()
+        for script in (
+            "path.write_text('{')",
+            "path.write_text('{}'); sys.exit(1)",
+            "path.unlink(); path.symlink_to('/dev/null')",
+        ):
+            with self.subTest(script=script), self.assertRaises(SystemExit):
+                self.edit(script)
+            self.assertEqual(self.config.read_bytes(), before)
+
+    def test_editor_does_not_clobber_concurrent_save(self):
+        self.save_settings()
+        with self.assertRaises(SystemExit):
+            self.edit(
+                f"pathlib.Path({str(self.config)!r}).write_text('newer contents')\n"
+                "path.write_text(json.dumps({'bindings':{'f1':'none'}}))"
+            )
+        self.assertIn("changed", self.errors.getvalue())
+        self.assertEqual(self.config.read_text(), "newer contents")
+
+    def test_editor_can_repair_invalid_controls(self):
+        for invalid in ({"bindings": {"f1": "bad"}}, {"scroll_speed": 0}, {"scroll_speed": "fast"}):
+            with self.subTest(invalid=invalid):
+                self.save_settings(**invalid)
+                self.edit("path.write_text(json.dumps({'bindings': {'f1': 'none'}}))")
+                args = parse_args([])
+                self.assertEqual(args.bindings, {"f1": "none"})
+                self.assertEqual(args.scroll_speed, 1)
+                self.assertEqual(args.ssh, "private-tv")
+                self.assertEqual(args.server_fingerprint, b"\xab" * 32)
+        self.session.start.assert_not_awaited()
+
+    def test_editor_can_replace_numeric_flag_with_boolean(self):
+        self.save_settings(invert_scroll=1)
+        self.edit("data['invert_scroll'] = True\npath.write_text(json.dumps(data))")
+        self.assertIs(parse_args([]).invert_scroll, True)
+
+    def test_editor_rejects_invalid_connection_before_launch(self):
+        self.save_settings(server_fingerprint="invalid")
+        with patch("subprocess.run") as launch, self.assertRaises(SystemExit):
+            self.edit("pass")
+        launch.assert_not_called()
+
+    def test_editor_without_changes_preserves_original_bytes(self):
+        self.save_settings()
+        before = self.config.read_bytes()
+        self.edit("pass")
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_untrusted_settings_cannot_redirect_ssh(self):
+        self.save_settings()
+        self.config.chmod(0o664)
+        self.assertEqual(parse_args([]).ssh, "private-tv")
+        self.config.parent.chmod(0o755)
+        self.config.chmod(0o600)
+        for path in (self.config, self.config.parent):
+            mode = path.stat().st_mode
+            path.chmod(mode | 0o022)
+            try:
+                with self.subTest(path=path), self.assertRaises(SystemExit):
+                    parse_args([])
+            finally:
+                path.chmod(mode)
+        self.assertIn(f"chmod 700 {shlex.quote(str(self.config.parent))}", self.errors.getvalue())
+        self.session.start.assert_not_awaited()
+
+    def test_setup_does_not_replace_a_config_symlink(self):
+        self.save_settings()
+        other = self.config.rename(self.root / "other.json")
+        self.config.symlink_to(other)
+        with self.assertRaises(SystemExit):
+            parse_args(["setup", "--screen", "Office"])
+        self.assertTrue(self.config.is_symlink())
+        self.session.start.assert_not_awaited()
 
     def test_reject_option_as_destination(self):
         with self.assertRaises(SystemExit):
@@ -131,6 +332,18 @@ class SetupTests(unittest.TestCase):
         client.unlink()
         parse_args(["setup", "--no-client-certificate"])
         self.assertIsNone(parse_args([]).client_certificate)
+
+    def test_conflicting_certificate_flags_across_setup_are_rejected(self):
+        self.save_settings()
+        client = self.root / "client.pem"
+        make_client_pem(client)
+        self.session.request.return_value = True
+        enable = ["--client-certificate", str(client)]
+        disable = ["--no-client-certificate"]
+        for first, last in ((enable, disable), (disable, enable)):
+            with self.subTest(first=first), self.assertRaises(SystemExit):
+                parse_args([*first, "setup", *last])
+        self.session.start.assert_not_awaited()
 
     def test_changed_server_requires_explicit_pin(self):
         self.session.request.return_value = True

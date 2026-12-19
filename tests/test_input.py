@@ -9,6 +9,56 @@ from tests.packets import entry, keydown, repeat
 
 
 class InputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_binding_overrides_are_local_and_preserve_shortcut_guards(self):
+        remote = AsyncMock(spec=TVRemote)
+        router = InputRouter(remote, bindings={"mouse3": "home", "f1": "none", "f6": "next"})
+        self.addAsyncCleanup(router.close)
+        await router.handle(b"DMDN", b"\x03")
+        await router.handle(b"CINN", entry())
+        await router.handle(b"DMDN", b"\x03")
+        await router.handle(b"DKDN", keydown(0xEFBE))
+        await router.handle(b"DKDN", keydown(0xEFC2))
+        await router.handle(b"DKDN", keydown(0xEFC3, modifiers=2))
+        await router.handle(b"DKDN", keydown(0xEFC3))
+        await router.handle(b"DKRP", repeat(0xEFC3, 3))
+        await router.controls.wait()
+        await router.media.wait()
+        self.assertEqual(
+            remote.button.await_args_list, [call("home", deadline=ANY), call("input", deadline=ANY)]
+        )
+        remote.playback.assert_awaited_once_with("next", ANY)
+
+    async def test_remapped_repeat_uses_destination_action(self):
+        remote = AsyncMock(spec=TVRemote)
+        router = InputRouter(remote, bindings={"left": "home", "f1": "volumeup", "mouse4": "none"})
+        self.addAsyncCleanup(router.close)
+        await router.handle(b"CINN", entry())
+        await router.handle(b"DMDN", b"\x04")
+        for key in (0xEF51, 0xEFBE):
+            await router.handle(b"DKDN", keydown(key))
+            await router.handle(b"DKRP", repeat(key, 3))
+        await router.controls.wait()
+        await router.volume.wait()
+        remote.button.assert_awaited_once_with("home", deadline=ANY)
+        self.assertEqual(sum(len(c.args[0][1]) for c in remote.adjust_volume.await_args_list), 4)
+
+    async def test_scaled_scroll_accumulates_partial_ticks_and_inverts_both_axes(self):
+        remote = AsyncMock(spec=TVRemote)
+        router = InputRouter(remote, scroll_speed=0.5, invert_scroll=True)
+        await router.handle(b"CINN", entry())
+        for _ in range(2):
+            await router.handle(b"DMWM", struct.pack("!hh", 120, -120))
+        remote.scroll.assert_awaited_once_with(-1, 1, deadline=ANY)
+
+    async def test_decimal_scroll_speed_reaches_exact_tick_on_both_axes(self):
+        remote = AsyncMock(spec=TVRemote)
+        router = InputRouter(remote, scroll_speed=0.32)
+        self.addAsyncCleanup(router.close)
+        await router.handle(b"CINN", entry())
+        for _ in range(25):
+            await router.handle(b"DMWM", struct.pack("!hh", 120, -120))
+        self.assertEqual(remote.scroll.await_args_list, [call(1, -1, deadline=ANY)] * 8)
+
     async def test_media_survives_screen_exit_but_disconnect_cancels_it(self):
         started = asyncio.Event()
         cancelled = asyncio.Event()

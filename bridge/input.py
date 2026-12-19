@@ -1,33 +1,12 @@
 import asyncio
 import logging
 import struct
+from fractions import Fraction
 from time import monotonic
 
+from .bindings import KEY_NAMES, MEDIA, MOUSE_NAMES, VOLUME_STEPS, can_repeat, resolve_bindings
 from .ssh import CommandError
 from .worker import SerialWorker, close_workers
-
-# Deskflow KeyIDs (KeyTypes.h) mapped to TV actions.
-NAVIGATION = {
-    0xEF09: "tab",
-    0xEE20: "shifttab",  # LeftTab can arrive as a distinct key.
-    0xEF0D: "ok",  # Enter
-    0xEF1B: "back",  # Escape
-    0xEF51: "left",
-    0xEF52: "up",
-    0xEF53: "right",
-    0xEF54: "down",
-    0xEF55: "pageup",
-    0xEF56: "pagedown",
-}
-REMOTE_BUTTONS = {
-    0xEF50: "home",
-    0xE0A6: "back",  # Browser Back
-    0xEFBE: "red",  # F1–F4
-    0xEFBF: "green",
-    0xEFC0: "yellow",
-    0xEFC1: "blue",
-    0xEFC2: "input",  # F5
-}
 
 # Normalize keypad KeyIDs to their regular keyboard equivalents.
 KEYPAD = {
@@ -43,9 +22,6 @@ KEYPAD = {
     # Keypad operators and digits have consecutive IDs from Multiply through 9.
     **{0xEFAA + i: ord(char) for i, char in enumerate("*+,-./0123456789")},
 }
-VOLUME_STEPS = {0xE0AE: -1, 0xE0AF: 1}
-MUTE = 0xE0AD
-PLAYBACK = {0xE0B0: "next", 0xE0B1: "previous", 0xE0B2: "stop", 0xE0B3: "playpause"}
 MAX_KEY_REPEATS = 32  # Bound serial TV requests from a single packet.
 MAX_SCREEN_SIZE = 10000
 WHEEL_TICK = 120  # Deskflow wheel units per notch.
@@ -67,11 +43,22 @@ def _merge_volume(previous, incoming):
 
 class InputRouter:
     def __init__(
-        self, remote, align_entry=False, *, screen_size=(MAX_SCREEN_SIZE, MAX_SCREEN_SIZE)
+        self,
+        remote,
+        align_entry=False,
+        *,
+        screen_size=(MAX_SCREEN_SIZE, MAX_SCREEN_SIZE),
+        bindings=None,
+        scroll_speed=1,
+        invert_scroll=False,
     ):
         self.remote = remote
         self.align_entry = align_entry
         self.screen_size = screen_size
+        self.bindings = resolve_bindings({} if bindings is None else bindings)
+        # Keep decimal speeds exact across partial wheel ticks.
+        scale = Fraction(str(scroll_speed))
+        self.scroll_scale = -scale if invert_scroll else scale
         self.pressed = set()
         self.position = None
         self.focus_known = False
@@ -92,13 +79,13 @@ class InputRouter:
         await close_workers(self.controls)
 
     async def _send_media(self, item):
-        deadline, key = item
+        deadline, action = item
         if monotonic() >= deadline:
             return
-        if key == MUTE:
+        if action == "mute":
             await self.remote.toggle_mute(deadline)
         else:
-            await self.remote.playback(PLAYBACK[key], deadline)
+            await self.remote.playback(action, deadline)
 
     @staticmethod
     def _media_failed(error):
@@ -195,15 +182,13 @@ class InputRouter:
                 await self.remote.move(dx, dy)
         elif command == b"DMWM":
             await self._scroll(*struct.unpack("!hh", body), deadline)
-        elif command == b"DMDN" and body == b"\x01":
-            await self._click(deadline)
-        elif command == b"DMDN" and body == b"\x04":  # First side button
-            self.queue_control(deadline, self.remote.button, "back", fresh=True)
+        elif command == b"DMDN" and body in MOUSE_NAMES:
+            await self._dispatch(MOUSE_NAMES[body], deadline)
         elif command == b"DKUP":
             (button,) = struct.unpack_from("!H", body, 4)
             self.pressed.discard(button)
         elif command in (b"DKDN", b"DKDL", b"DKRP"):
-            self._key(command, body, deadline)
+            await self._key(command, body, deadline)
 
     async def _click(self, deadline):
         if self.queue_control(deadline, self._click_action):
@@ -212,8 +197,8 @@ class InputRouter:
             await asyncio.sleep(0)
 
     async def _scroll(self, dx, dy, deadline):
-        self.wheel_x += dx
-        self.wheel_y += dy
+        self.wheel_x += dx * self.scroll_scale
+        self.wheel_y += dy * self.scroll_scale
         # Truncate toward zero so negative deltas also wait for a full tick.
         ticks_x = int(self.wheel_x / WHEEL_TICK)
         ticks_y = int(self.wheel_y / WHEEL_TICK)
@@ -226,7 +211,7 @@ class InputRouter:
             if monotonic() < deadline:
                 await self.remote.scroll(ticks_x, ticks_y, deadline=deadline)
 
-    def _key(self, command, body, deadline):
+    async def _key(self, command, body, deadline):
         # The button identifies the physical key across press, repeat and release.
         if command == b"DKRP":
             key, modifiers, count, button = struct.unpack_from("!HHHH", body)
@@ -240,31 +225,31 @@ class InputRouter:
         key = KEYPAD.get(key, key)
         if modifiers & 0x1E:  # Control, Alt, Meta, Super
             return
-        if key in REMOTE_BUTTONS:
-            if command != b"DKRP":
-                self.queue_control(deadline, self.remote.button, REMOTE_BUTTONS[key], fresh=True)
-            return
-        if key == MUTE or key in PLAYBACK:
-            if command != b"DKRP":
-                self.media.submit((deadline, key))
-            return
-
-        navigation = NAVIGATION.get(key)
-        if navigation == "tab" and modifiers & 0x01:
-            navigation = "shifttab"
-        if navigation:
-            self.queue_control(
-                deadline, self.remote.button, navigation, count=count, fresh=command != b"DKRP"
-            )
-        elif key == 0xEF08:
-            self.queue_control(deadline, self.remote.backspace, count=count, edit=True)
-        elif key == 0xEFFF:
-            self.queue_control(deadline, self.remote.button, "delete", count=count, edit=True)
-        elif key in VOLUME_STEPS:
-            if monotonic() >= deadline:
-                return
-            if count:
-                self.volume.submit((VOLUME_STEPS[key], (deadline,) * count), merge=_merge_volume)
+        name = KEY_NAMES.get(key)
+        if name == "tab" and modifiers & 0x01:
+            name = "shift+tab"
+        if name:
+            await self._dispatch(name, deadline, count=count, repeat=command == b"DKRP")
         # Deskflow uses Unicode's private-use range for special keys.
         elif not 0xE000 <= key <= 0xF8FF and chr(key).isprintable():
             self.queue_control(deadline, self.remote.text, chr(key), count=count, edit=True)
+
+    async def _dispatch(self, name, deadline, *, count=1, repeat=False):
+        action = self.bindings[name]
+        if action == "none" or not count:
+            return
+        if repeat and not can_repeat(name, action):
+            return
+        if action == "click":
+            await self._click(deadline)
+        elif action in MEDIA:
+            self.media.submit((deadline, action))
+        elif action in VOLUME_STEPS:
+            if monotonic() < deadline:
+                self.volume.submit((VOLUME_STEPS[action], (deadline,) * count), merge=_merge_volume)
+        elif action == "backspace":
+            self.queue_control(deadline, self.remote.backspace, count=count, edit=True)
+        elif action == "delete":
+            self.queue_control(deadline, self.remote.button, "delete", count=count, edit=True)
+        else:
+            self.queue_control(deadline, self.remote.button, action, count=count, fresh=not repeat)

@@ -68,44 +68,12 @@ Native key fallback supports lowercase English letters, digits, spaces and unshi
 
 ## Configuration
 
-Settings are saved to `~/.config/glassflow/config.json` (or under `$XDG_CONFIG_HOME` when set).
-
-Pass flags to `glassflow setup` to save changes or to `glassflow` for one run.  See `glassflow --help` for all options.
-
-| Option | Description |
-| --- | --- |
-| `--ssh ALIAS` | TV's OpenSSH alias or `user@host` |
-| `--screen NAME` | Deskflow screen name (default: `TV`) |
-| `--deskflow-host HOST` | Deskflow server (default: `127.0.0.1`) |
-| `--deskflow-port PORT` | Deskflow server port (default: `24800`) |
-| `--server-fingerprint SHA256` | Deskflow server certificate fingerprint |
-| `--client-certificate PATH` | Client certificate and private key PEM |
-
-When changing the Deskflow host or port, include `--server-fingerprint SHA256`.
-
-### Screen size and pointer behavior
-
-Glassflow detects 720p or 1080p and defaults to 1080p if unsure.  Even a 4K TV may use a 1080p interface.
-
-To set the size manually:
-
 ```sh
-glassflow setup --width 1920 --height 1080
+glassflow bindings      # View current bindings and defaults
+glassflow config edit   # Customize controls and display settings
 ```
 
-Run `glassflow setup --auto-size` to restore automatic detection.
-
-If the pointer travels the wrong distance, try `glassflow --no-compensate-motion`.  Use `--no-align-entry` for relative movement without edge alignment or position recovery after keypresses.
-
-### Trusted Deskflow clients
-
-If Deskflow requires trusted clients, use a PEM containing the trusted client certificate and its unencrypted private key:
-
-```sh
-glassflow setup --client-certificate /path/to/client.pem
-```
-
-Use `glassflow setup --no-client-certificate` to clear the saved path.  Keep the private key on your computer.
+See the [configuration guide](CONFIGURATION.md) for examples, pointer settings and connection options.
 
 ## How it works
 
@@ -133,8 +101,8 @@ The pointer socket stays local to the TV. No TV app or extra listening port is r
 - **Setup can't reach the TV:** Turn on the TV and [check SSH access](#1-connect-to-your-tv).  Confirm `node --version` works on the TV.
 - **Keyboard unavailable:** Retry after the TV finishes starting. For `EACCES`, check the SSH account’s device permissions.
 - **Can't cross onto the TV:** Check that Glassflow is running and Deskflow shows **TV** as connected.  If you changed `--screen`, use that name in Deskflow.
-- **TLS connection fails:** Check that Deskflow's default TLS setting is enabled and verify the server fingerprint.  If Deskflow requires [trusted clients](#trusted-deskflow-clients), make sure it trusts your client certificate.
-- **Pointer feels inaccurate:** Check the [screen size and pointer settings](#screen-size-and-pointer-behavior).
+- **TLS connection fails:** Check that Deskflow's default TLS setting is enabled and verify the server fingerprint.  If Deskflow requires [trusted clients](CONFIGURATION.md#trusted-deskflow-clients), make sure it trusts your client certificate.
+- **Pointer feels inaccurate:** Check the [screen size and pointer settings](CONFIGURATION.md#screen-size-and-pointer-behavior).
 
 ## Development
 
