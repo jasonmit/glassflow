@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 12 200 88" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Glassflow — Desktop to TV</title>
+  <g stroke="#818cf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="11" y="43" width="60" height="42" rx="4"/>
+    <path d="M41 85V94M30 94H52"/>
+    <rect x="92" y="18" width="98" height="55" rx="4"/>
+    <path d="M110 73L104 82M172 73L178 82"/>
+    <path d="M57 57C79 57 82 46 107 46" stroke-dasharray="4 6"/>
+  </g>
+  <path d="M120 32V57L128 50L135 63L141 59L134 47L146 46Z" fill="#818cf8"/>
+</svg>

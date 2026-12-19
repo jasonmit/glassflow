@@ -1,0 +1,49 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: python -m pip install ruff==0.17.8
+      - run: ruff check bridge tests
+      - run: ruff format --check bridge tests
+      - run: npx --yes eslint@10.17.0 "bridge/**/*.js" "tests/**/*.js"
+      - run: npx --yes prettier@3.10.3 --check "bridge/tv/*.js" "tests/*.js"
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.11'
+            node: '16.20.2'
+          - os: ubuntu-latest
+            python: '3.14'
+            node: '22'
+          - os: macos-latest
+            python: '3.14'
+            node: '22'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - run: python -m unittest discover -s tests
+      - run: node --test tests/*.js
