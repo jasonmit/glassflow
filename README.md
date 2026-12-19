@@ -1,12 +1,6 @@
 <div align="center">
   <h1><img src="assets/glassflow-mark.svg" alt="" width="128" /><br />Glassflow</h1>
 
-  <p>
-    <a href="#what-you-need"><img src="https://img.shields.io/badge/Linux-FCC624?logo=linux&amp;logoColor=black" alt="Linux" /></a>
-    <a href="#what-you-need"><img src="https://img.shields.io/badge/macOS-000000?logo=apple&amp;logoColor=white" alt="macOS" /></a>
-    <a href="https://webostv.developer.lge.com/"><img src="https://img.shields.io/badge/webOS-6366F1" alt="webOS" /></a>
-  </p>
-
   <p>Control your LG webOS TV with the keyboard and mouse you already use.</p>
 
   <a href="#quick-start">Quick start</a> · <a href="#controls">Controls</a> · <a href="#configuration">Configuration</a> · <a href="#troubleshooting">Troubleshooting</a>
