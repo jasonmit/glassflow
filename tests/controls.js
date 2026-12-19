@@ -96,6 +96,9 @@ check('mute', 'false', [], Error);
 check('volume', 101, [], Error);
 
 const key = 'com.webos.service.networkinput/test/sendKeyCode';
+check('next', null, [[key, { keyCode: 814 }]], null);
+check('previous', null, [[key, { keyCode: 813 }]], null);
+check('stop', null, [[key, { keyCode: 128 }]], null);
 const media = 'com.webos.media/getForegroundAppInfo';
 const acb = 'com.webos.service.acb/getForegroundAppInfo';
 function slowDiscovery(fallback) {

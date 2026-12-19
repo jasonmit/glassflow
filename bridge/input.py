@@ -16,9 +16,18 @@ NAVIGATION = {
     0xEF52: "up",
     0xEF53: "right",
     0xEF54: "down",
+    0xEF55: "pageup",
+    0xEF56: "pagedown",
 }
-# Shift+Backspace navigates back; plain Backspace edits text.
-SHIFT_NAVIGATION = {0xEF08: "back", 0xEF09: "shifttab"}
+REMOTE_BUTTONS = {
+    0xEF50: "home",
+    0xE0A6: "back",  # Browser Back
+    0xEFBE: "red",  # F1–F4
+    0xEFBF: "green",
+    0xEFC0: "yellow",
+    0xEFC1: "blue",
+    0xEFC2: "input",  # F5
+}
 
 # Normalize keypad KeyIDs to their regular keyboard equivalents.
 KEYPAD = {
@@ -29,13 +38,14 @@ KEYPAD = {
     0xEF97: 0xEF52,  # Up
     0xEF98: 0xEF53,  # Right
     0xEF99: 0xEF54,  # Down
+    0xEF9F: 0xEFFF,  # Delete
     0xEFBD: ord("="),
     # Keypad operators and digits have consecutive IDs from Multiply through 9.
     **{0xEFAA + i: ord(char) for i, char in enumerate("*+,-./0123456789")},
 }
 VOLUME_STEPS = {0xE0AE: -1, 0xE0AF: 1}
 MUTE = 0xE0AD
-PLAY_PAUSE = 0xE0B3
+PLAYBACK = {0xE0B0: "next", 0xE0B1: "previous", 0xE0B2: "stop", 0xE0B3: "playpause"}
 MAX_KEY_REPEATS = 32  # Bound serial TV requests from a single packet.
 MAX_SCREEN_SIZE = 10000
 WHEEL_TICK = 120  # Deskflow wheel units per notch.
@@ -87,8 +97,8 @@ class InputRouter:
             return
         if key == MUTE:
             await self.remote.toggle_mute(deadline)
-        elif key == PLAY_PAUSE:
-            await self.remote.play_pause(deadline)
+        else:
+            await self.remote.playback(PLAYBACK[key], deadline)
 
     @staticmethod
     def _media_failed(error):
@@ -187,6 +197,8 @@ class InputRouter:
             await self._scroll(*struct.unpack("!hh", body), deadline)
         elif command == b"DMDN" and body == b"\x01":
             await self._click(deadline)
+        elif command == b"DMDN" and body == b"\x04":  # First side button
+            self.queue_control(deadline, self.remote.button, "back", fresh=True)
         elif command == b"DKUP":
             (button,) = struct.unpack_from("!H", body, 4)
             self.pressed.discard(button)
@@ -228,19 +240,26 @@ class InputRouter:
         key = KEYPAD.get(key, key)
         if modifiers & 0x1E:  # Control, Alt, Meta, Super
             return
-        if key in (MUTE, PLAY_PAUSE):
+        if key in REMOTE_BUTTONS:
+            if command != b"DKRP":
+                self.queue_control(deadline, self.remote.button, REMOTE_BUTTONS[key], fresh=True)
+            return
+        if key == MUTE or key in PLAYBACK:
             if command != b"DKRP":
                 self.media.submit((deadline, key))
             return
 
-        navigation = SHIFT_NAVIGATION.get(key) if modifiers & 0x01 else None
-        navigation = navigation or NAVIGATION.get(key)
+        navigation = NAVIGATION.get(key)
+        if navigation == "tab" and modifiers & 0x01:
+            navigation = "shifttab"
         if navigation:
             self.queue_control(
                 deadline, self.remote.button, navigation, count=count, fresh=command != b"DKRP"
             )
         elif key == 0xEF08:
             self.queue_control(deadline, self.remote.backspace, count=count, edit=True)
+        elif key == 0xEFFF:
+            self.queue_control(deadline, self.remote.button, "delete", count=count, edit=True)
         elif key in VOLUME_STEPS:
             if monotonic() >= deadline:
                 return

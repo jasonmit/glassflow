@@ -19,6 +19,17 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
     async def volume_key(self, step):
         await self.router.handle(b"DKDN", keydown(0xE0AF if step == 1 else 0xE0AE))
 
+    async def test_media_keys_send_one_command_per_press_in_order(self):
+        await self.router.handle(b"CINN", entry())
+        for key in (0xE0B0, 0xE0B1, 0xE0B2):
+            await self.router.handle(b"DKDN", keydown(key))
+            await self.router.handle(b"DKRP", repeat(key, 3))
+        await self.router.media.wait()
+        self.assertEqual(
+            self.ssh.request.await_args_list,
+            [call(op, None, deadline=ANY) for op in ("next", "previous", "stop")],
+        )
+
     async def test_volume_down_uses_current_tv_level_after_external_change(self):
         level = 45
 

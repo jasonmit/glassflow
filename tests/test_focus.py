@@ -24,6 +24,8 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
             # An older key was still buffered when the helper replied.
             await router.handle(b"DKDN", keydown(0xEF52), deadline=10.85)
             clock.return_value = 10.40
+            # Delete edits the current target and cannot restore lost focus.
+            await router.handle(b"DKDN", keydown(0xEFFF, button=3))
             await router.handle(b"DKDN", keydown(0xEF51, button=2))
             await router.controls.wait()
         remote.button.assert_awaited_once_with("left", deadline=ANY)

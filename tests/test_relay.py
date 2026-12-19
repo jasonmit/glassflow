@@ -354,7 +354,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             raise EOFError()
 
         queued = asyncio.Event()
-        remote.play_pause.side_effect = lambda deadline: queued.set()
+        remote.playback.side_effect = lambda op, deadline: queued.set()
         remote.button.side_effect = button
         with self.assertLogs(level="WARNING"):
             await run_relay(run, InputRouter(remote))
@@ -386,7 +386,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             await run_relay(run, router)
         remote.scroll.assert_not_awaited()
         remote.click.assert_not_awaited()
-        remote.play_pause.assert_not_awaited()
+        remote.playback.assert_not_awaited()
         remote.adjust_volume.assert_not_awaited()
 
     async def test_relative_reversals_clip_at_edge_before_return(self):

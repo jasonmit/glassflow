@@ -32,7 +32,7 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(cancelled.is_set())
             await router.close()
         self.assertTrue(cancelled.is_set())
-        remote.play_pause.assert_not_awaited()
+        remote.playback.assert_not_awaited()
 
     async def test_cancelling_screen_exit_during_control_cleanup_propagates(self):
         started = asyncio.Event()
@@ -95,9 +95,39 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_mouse_back_uses_only_first_side_button(self):
+        remote = AsyncMock(spec=TVRemote)
+        router = InputRouter(remote)
+        await router.handle(b"CINN", entry())
+        for button in (2, 3, 4, 5):
+            await router.handle(b"DMDN", bytes([button]))
+            await router.handle(b"DMUP", bytes([button]))
+            await router.controls.wait()
+            expected = [call.button("back", deadline=ANY)] if button == 4 else []
+            self.assertEqual(remote.method_calls, expected, button)
+            remote.reset_mock()
+
+    async def test_remote_shortcuts_fire_once_per_press(self):
+        remote = AsyncMock(spec=TVRemote)
+        router = InputRouter(remote)
+        await router.handle(b"CINN", entry())
+        for key in (0xEF50, 0xE0A6, 0xEFBE, 0xEFBF, 0xEFC0, 0xEFC1, 0xEFC2):
+            await router.handle(b"DKDN", keydown(key, modifiers=0x02))
+            await router.handle(b"DKDN", keydown(key))
+            await router.handle(b"DKRP", repeat(key, 2))
+        await router.controls.wait()
+        self.assertEqual(
+            remote.method_calls,
+            [
+                call.button(name, deadline=ANY)
+                for name in ("home", "back", "red", "green", "yellow", "blue", "input")
+            ],
+        )
+
     async def test_batched_key_repeats_are_counted_and_bounded(self):
         for key, count, expected in (
             (0xEF08, 4, [call.backspace(deadline=ANY)] * 4),
+            (0xEFFF, 2, [call.button("delete", deadline=ANY)] * 2),
             (0xEF51, 3, [call.button("left", deadline=ANY)] * 3),
             (0xE0AF, 2, [call.adjust_volume((1, (ANY, ANY)))]),
             (ord("a"), 3, [call.text("a", deadline=ANY)] * 3),
@@ -129,8 +159,12 @@ class InputTests(unittest.IsolatedAsyncioTestCase):
                 (0xEF09, 1, call.button("shifttab", deadline=ANY)),
                 (0xEE20, 0, call.button("shifttab", deadline=ANY)),
                 (0xEF08, 0, call.backspace(deadline=ANY)),
-                (0xEF08, 0x01, call.button("back", deadline=ANY)),
+                (0xEFFF, 0, call.button("delete", deadline=ANY)),
+                (0xEF9F, 0, call.button("delete", deadline=ANY)),
+                (0xEF08, 0x01, call.backspace(deadline=ANY)),
                 (0xEF1B, 0, call.button("back", deadline=ANY)),
+                (0xEF55, 0, call.button("pageup", deadline=ANY)),
+                (0xEF56, 0, call.button("pagedown", deadline=ANY)),
             ):
                 with self.subTest(command=command, key=key, modifiers=modifiers):
                     remote = AsyncMock()

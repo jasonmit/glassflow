@@ -403,7 +403,9 @@ createControls = (luna) => {
         remote = TVRemote(self.session)
         await self.session.stream("audioDelay", 200)
         deadline = monotonic() + 0.1
-        await asyncio.gather(remote.adjust_volume((1, (deadline,))), remote.play_pause(deadline))
+        await asyncio.gather(
+            remote.adjust_volume((1, (deadline,))), remote.playback("playpause", deadline)
+        )
         await remote.toggle_mute(monotonic() + 0.1)
         self.assertEqual(await self.session.request("mediaLog"), [])
 
@@ -423,13 +425,13 @@ createControls = (luna) => {
         ):
             async with self.session._write_lock:
                 volume = asyncio.create_task(remote.adjust_volume((1, (now, now + 0.25))))
-                playback = asyncio.create_task(remote.play_pause(now))
+                playback = asyncio.create_task(remote.playback("playpause", now))
                 await asyncio.sleep(0)
                 clock.return_value = now
             await asyncio.gather(volume, playback)
             self.assertEqual(await self.session.request("mediaLog"), [["volume", 41]])
             async with self.session._write_lock:
-                playback = asyncio.create_task(remote.play_pause(now + 0.5))
+                playback = asyncio.create_task(remote.playback("playpause", now + 0.5))
                 await asyncio.sleep(0)
                 clock.return_value = now + 0.25
             await playback

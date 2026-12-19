@@ -329,6 +329,13 @@ function createControls(luna, input, editing) {
         return write('com.webos.audio/setMuted', { muted: value }, done);
       case 'playpause':
         return playPause(deadline, done);
+      // LG IR_KEY_GOTONEXT, IR_KEY_GOTOPREV and IR_KEY_STOP.
+      case 'next':
+        return write(key, { keyCode: 814 }, done);
+      case 'previous':
+        return write(key, { keyCode: 813 }, done);
+      case 'stop':
+        return write(key, { keyCode: 128 }, done);
       case 'retire':
         session++;
         activeEdit = null;

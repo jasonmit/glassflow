@@ -63,8 +63,8 @@ class TVRemote:
         if isinstance(muted, bool) and monotonic() < deadline:
             await self._without_focus_change("mute", not muted, deadline=deadline)
 
-    async def play_pause(self, deadline):
-        await self._without_focus_change("playpause", None, deadline=deadline)
+    async def playback(self, op, deadline):
+        await self._without_focus_change(op, None, deadline=deadline)
 
     async def button(self, name, *, deadline):
         await self.ssh.request("button", name, deadline=deadline)

@@ -738,6 +738,15 @@ for (const [name, code] of Object.entries({
   down: 108,
   ok: 28,
   back: 412,
+  home: 773,
+  input: 241,
+  delete: 111,
+  pageup: 104,
+  pagedown: 109,
+  red: 398,
+  green: 399,
+  yellow: 400,
+  blue: 401,
   tab: 15,
 })) {
   const { input, events, tick } = tv();

@@ -22,6 +22,16 @@ function createInput(luna, fatal, held) {
     down: 108,
     ok: 28,
     back: 412,
+    pageup: 104,
+    pagedown: 109,
+    delete: 111,
+    // LG remote codes are the TV's XKB keycodes minus 8.
+    home: 773,
+    input: 241, // IR_KEY_TV_VIDEO
+    red: 398,
+    green: 399,
+    yellow: 400,
+    blue: 401,
     tab: 15,
     shifttab: 15,
   };

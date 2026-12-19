@@ -51,13 +51,18 @@ Move your pointer across the edge you chose.  Press `Ctrl+C` to stop Glassflow. 
 
 | Input | TV behavior |
 | --- | --- |
-| Mouse | Move, click and scroll |
+| Mouse | Move, left-click and scroll |
+| Escape / Browser Back / mouse button 4 | Back |
+| Home | Open webOS Home |
 | Arrow keys | Navigate |
+| Page Up / Page Down | Page through lists in supported apps |
 | Tab / Shift+Tab | Change focus |
-| Escape / Shift+Backspace | Back |
+| F1 / F2 / F3 / F4 | Red / green / yellow / blue remote buttons |
+| F5 | Open the input selector |
 | Volume / mute | Control TV audio |
 | Typing / Backspace | App-dependent text entry |
-| Play/Pause | App-dependent playback control |
+| Delete | Delete the character after the cursor in supported apps |
+| Play/Pause, Next, Previous, Stop | Control playback in supported apps |
 
 Native key fallback supports lowercase English letters, digits, spaces and unshifted punctuation.
 
